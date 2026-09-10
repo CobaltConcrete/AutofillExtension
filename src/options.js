@@ -1,0 +1,222 @@
+const DEFAULT_CATEGORIES = [
+  { id: 'personal-particulars', name: 'Personal Particulars' },
+  { id: 'education', name: 'Education' },
+  { id: 'work-experience', name: 'Work Experience' },
+  { id: 'others', name: 'Others' },
+];
+
+const container = document.getElementById('categories-container');
+const addCategoryBtn = document.getElementById('add-category');
+const saveBtn = document.getElementById('save');
+const statusEl = document.getElementById('status');
+
+let categories = [];
+let mappings = [];
+
+function makeId() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function load() {
+  const stored = await chrome.storage.sync.get(['categories', 'labelValueMap']);
+
+  categories = stored.categories && stored.categories.length ? stored.categories : DEFAULT_CATEGORIES.slice();
+
+  const fallbackCategoryId = categories.some((c) => c.id === 'others') ? 'others' : categories[0].id;
+  mappings = (stored.labelValueMap || []).map((entry) => ({
+    id: entry.id || makeId(),
+    label: entry.label || '',
+    value: entry.value || '',
+    categoryId: entry.categoryId && categories.some((c) => c.id === entry.categoryId)
+      ? entry.categoryId
+      : fallbackCategoryId,
+  }));
+
+  render();
+}
+
+function mappingsForCategory(categoryId) {
+  return mappings.filter((m) => m.categoryId === categoryId);
+}
+
+function buildRow(mapping) {
+  const tr = document.createElement('tr');
+  tr.className = 'mapping-row';
+  tr.draggable = true;
+  tr.dataset.id = mapping.id;
+
+  tr.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('text/plain', mapping.id);
+    tr.classList.add('dragging');
+  });
+  tr.addEventListener('dragend', () => tr.classList.remove('dragging'));
+
+  const labelTd = document.createElement('td');
+  const labelInput = document.createElement('input');
+  labelInput.type = 'text';
+  labelInput.placeholder = 'e.g. First Name';
+  labelInput.value = mapping.label;
+  labelInput.addEventListener('input', () => { mapping.label = labelInput.value; });
+  labelTd.appendChild(labelInput);
+
+  const valueTd = document.createElement('td');
+  const valueInput = document.createElement('input');
+  valueInput.type = 'text';
+  valueInput.placeholder = 'e.g. Jane';
+  valueInput.value = mapping.value;
+  valueInput.addEventListener('input', () => { mapping.value = valueInput.value; });
+  valueTd.appendChild(valueInput);
+
+  const categoryTd = document.createElement('td');
+  const categorySelect = document.createElement('select');
+  categorySelect.className = 'category-select';
+  categories.forEach((cat) => {
+    const opt = document.createElement('option');
+    opt.value = cat.id;
+    opt.textContent = cat.name;
+    if (cat.id === mapping.categoryId) opt.selected = true;
+    categorySelect.appendChild(opt);
+  });
+  categorySelect.addEventListener('change', () => {
+    mapping.categoryId = categorySelect.value;
+    render();
+  });
+  categoryTd.appendChild(categorySelect);
+
+  const deleteTd = document.createElement('td');
+  const deleteBtn = document.createElement('button');
+  deleteBtn.type = 'button';
+  deleteBtn.className = 'danger';
+  deleteBtn.textContent = '×';
+  deleteBtn.title = 'Remove row';
+  deleteBtn.addEventListener('click', () => {
+    mappings = mappings.filter((m) => m.id !== mapping.id);
+    render();
+  });
+  deleteTd.appendChild(deleteBtn);
+
+  tr.append(labelTd, valueTd, categoryTd, deleteTd);
+  return tr;
+}
+
+function buildCategorySection(category) {
+  const section = document.createElement('div');
+  section.className = 'category-section';
+  section.dataset.categoryId = category.id;
+
+  const header = document.createElement('div');
+  header.className = 'category-header';
+
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.className = 'category-name-input';
+  nameInput.value = category.name;
+  nameInput.addEventListener('input', () => { category.name = nameInput.value; });
+
+  const count = document.createElement('span');
+  count.className = 'category-count';
+  const rowCount = mappingsForCategory(category.id).length;
+  count.textContent = `${rowCount} field${rowCount === 1 ? '' : 's'}`;
+
+  const deleteCategoryBtn = document.createElement('button');
+  deleteCategoryBtn.type = 'button';
+  deleteCategoryBtn.className = 'danger';
+  deleteCategoryBtn.textContent = '×';
+  deleteCategoryBtn.title = 'Delete category';
+  deleteCategoryBtn.addEventListener('click', () => {
+    if (categories.length <= 1) {
+      alert('You need at least one category.');
+      return;
+    }
+    const rows = mappingsForCategory(category.id);
+    if (rows.length > 0) {
+      const target = categories.find((c) => c.id !== category.id);
+      const confirmed = confirm(`Move ${rows.length} field(s) from "${category.name}" to "${target.name}" and delete this category?`);
+      if (!confirmed) return;
+      rows.forEach((m) => { m.categoryId = target.id; });
+    }
+    categories = categories.filter((c) => c.id !== category.id);
+    render();
+  });
+
+  header.append(nameInput, count, deleteCategoryBtn);
+  section.appendChild(header);
+
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  thead.innerHTML = `
+    <tr>
+      <th style="width: 35%">Label text</th>
+      <th style="width: 35%">Value to fill</th>
+      <th style="width: 20%">Category</th>
+      <th></th>
+    </tr>`;
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  const rows = mappingsForCategory(category.id);
+  if (rows.length === 0) {
+    const emptyRow = document.createElement('tr');
+    const emptyCell = document.createElement('td');
+    emptyCell.colSpan = 4;
+    emptyCell.className = 'empty-hint';
+    emptyCell.textContent = 'No fields yet. Drag a row here, or add one below.';
+    emptyRow.appendChild(emptyCell);
+    tbody.appendChild(emptyRow);
+  } else {
+    rows.forEach((mapping) => tbody.appendChild(buildRow(mapping)));
+  }
+  table.appendChild(tbody);
+  section.appendChild(table);
+
+  const addRowBtn = document.createElement('button');
+  addRowBtn.type = 'button';
+  addRowBtn.textContent = '+ Add row';
+  addRowBtn.addEventListener('click', () => {
+    mappings.push({ id: makeId(), label: '', value: '', categoryId: category.id });
+    render();
+  });
+  section.appendChild(addRowBtn);
+
+  section.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    section.classList.add('drag-over');
+  });
+  section.addEventListener('dragleave', () => section.classList.remove('drag-over'));
+  section.addEventListener('drop', (e) => {
+    e.preventDefault();
+    section.classList.remove('drag-over');
+    const draggedId = e.dataTransfer.getData('text/plain');
+    const mapping = mappings.find((m) => m.id === draggedId);
+    if (mapping && mapping.categoryId !== category.id) {
+      mapping.categoryId = category.id;
+      render();
+    }
+  });
+
+  return section;
+}
+
+function render() {
+  container.innerHTML = '';
+  categories.forEach((category) => {
+    container.appendChild(buildCategorySection(category));
+  });
+}
+
+addCategoryBtn.addEventListener('click', () => {
+  categories.push({ id: makeId(), name: 'New Category' });
+  render();
+});
+
+saveBtn.addEventListener('click', async () => {
+  const cleanMappings = mappings
+    .map((m) => ({ id: m.id, label: m.label.trim(), value: m.value.trim(), categoryId: m.categoryId }))
+    .filter((m) => m.label.length > 0);
+
+  await chrome.storage.sync.set({ categories, labelValueMap: cleanMappings });
+  statusEl.textContent = 'Saved!';
+  setTimeout(() => { statusEl.textContent = ''; }, 1500);
+});
+
+load();

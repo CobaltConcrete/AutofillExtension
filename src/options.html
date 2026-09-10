@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Label Autofill - Options</title>
+<link rel="stylesheet" href="theme.css" />
+<link rel="stylesheet" href="options.css" />
+<style>
+  body { max-width: 640px; margin: 0 auto; padding: 24px 20px; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  .page-hint { font-size: 12px; color: var(--text-muted); margin: 0 0 18px; }
+</style>
+</head>
+<body>
+  <h1>Label &rarr; Value mappings</h1>
+  <p class="page-hint">Group your saved values into categories, drag rows between them, and Load will match against whichever label it finds on the page.</p>
+  <div id="categories-container"></div>
+  <div class="actions add-category-row">
+    <button id="add-category">+ Add category</button>
+  </div>
+  <div class="actions">
+    <button id="save" class="primary">Save</button>
+    <span id="status" class="status"></span>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

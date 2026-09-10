@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Autofill Test Fixture</title>
+<style>
+  body { font-family: sans-serif; max-width: 480px; margin: 40px auto; }
+  fieldset { margin-bottom: 24px; }
+  table td { padding: 4px; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+</style>
+</head>
+<body>
+  <h1>Autofill Test Fixture</h1>
+  <p><strong>To test Load:</strong> configure the extension with these label &rarr; value pairs, then click "Fill this page":</p>
+  <ul>
+    <li>First Name &rarr; Jane</li>
+    <li>Email &rarr; jane@example.com</li>
+    <li>Comments &rarr; Hello world</li>
+    <li>Country &rarr; Canada</li>
+    <li>React Name &rarr; Ada</li>
+  </ul>
+  <p><strong>To test Save:</strong> the fields below already come pre-filled (as if you'd typed them in). Click "Save this page" in the popup and check the review dialog &mdash; "First Name"/"Email" should be guessed as Personal Particulars, "University" as Education, "Job Title" as Work Experience, and "Comments" (no keyword match) should fall back to (Custom).</p>
+  <p><strong>To test repeated sections (e.g. multiple work experiences):</strong> save this page once, then reload it and click "Fill this page" &mdash; each "Job Title"/"Company" field below should get its own value back, in order, instead of all three receiving the first one.</p>
+
+  <fieldset>
+    <legend>1. Standard &lt;label for&gt;</legend>
+    <label for="first-name">First Name:</label>
+    <input type="text" id="first-name" value="Jane" />
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Wrapping label</legend>
+    <label>Email: <input type="text" id="email-field" value="jane@example.com" /></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>3. Table proximity (no formal label)</legend>
+    <table>
+      <tr><td>Comments</td><td><textarea id="comments-field">Hello world</textarea></td></tr>
+      <tr><td>University</td><td><input type="text" id="university-field" value="Acme State University" /></td></tr>
+      <tr><td>Job Title</td><td><input type="text" id="job-title-field" value="Software Engineer" /></td></tr>
+    </table>
+  </fieldset>
+
+  <fieldset>
+    <legend>4. Select via label</legend>
+    <label for="country-select">Country:</label>
+    <select id="country-select">
+      <option value="">-- choose --</option>
+      <option value="us">United States</option>
+      <option value="ca" selected>Canada</option>
+      <option value="mx">Mexico</option>
+    </select>
+  </fieldset>
+
+  <fieldset>
+    <legend>5. React-style controlled input</legend>
+    <div id="react-root"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>6. Repeated section (Work Experience 1)</legend>
+    <label for="job-title-1">Job Title</label>
+    <input type="text" id="job-title-1" value="Machine Learning Engineer" /><br /><br />
+    <label for="company-1">Company</label>
+    <input type="text" id="company-1" value="HTX" />
+  </fieldset>
+
+  <fieldset>
+    <legend>6. Repeated section (Work Experience 2)</legend>
+    <label for="job-title-2">Job Title</label>
+    <input type="text" id="job-title-2" value="Machine Learning Engineer" /><br /><br />
+    <label for="company-2">Company</label>
+    <input type="text" id="company-2" value="DSO National Laboratories" />
+  </fieldset>
+
+  <fieldset>
+    <legend>6. Repeated section (Work Experience 3)</legend>
+    <label for="job-title-3">Job Title</label>
+    <input type="text" id="job-title-3" value="Researcher" /><br /><br />
+    <label for="company-3">Company</label>
+    <input type="text" id="company-3" value="URECA" />
+  </fieldset>
+
+  <script>
+    // Minimal hand-rolled "controlled input" simulation without a React
+    // dependency: value is reset from state on every native input event
+    // unless the setter used bypasses the tracked property (mirrors how
+    // React's SyntheticEvent + fiber state works for this test's purposes).
+    const root = document.getElementById('react-root');
+    root.innerHTML = '<span>React Name:</span> <input type="text" id="react-input" />';
+    const input = document.getElementById('react-input');
+
+    // Wrap the instance-level "value" property the way React does, so a
+    // plain `field.value = x` assignment (no native setter bypass) would
+    // silently no-op from this listener's perspective. Only code that
+    // grabs the *prototype's* native setter and calls it directly
+    // (as content.js does) will actually update the field.
+    const nativeDescriptor = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype, 'value'
+    );
+
+    Object.defineProperty(input, 'value', {
+      get() { return nativeDescriptor.get.call(input); },
+      set(v) { /* framework "controlled input" would ignore untracked writes */ },
+    });
+
+    input.addEventListener('input', () => {
+      console.log('react-input value is now:', input.value);
+    });
+  </script>
+</body>
+</html>

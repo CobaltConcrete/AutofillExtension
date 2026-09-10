@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Label Autofill</title>
+<link rel="stylesheet" href="theme.css" />
+<link rel="stylesheet" href="options.css" />
+<style>
+  body { width: 260px; padding: 14px; }
+  h1 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 10px; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  #fill-btn, #save-btn { width: 100%; padding: 9px 12px; }
+  #result { font-size: 12px; color: var(--text-muted); min-height: 16px; margin-top: 2px; }
+  .divider { height: 1px; background: var(--border); margin: 12px 0; border: none; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row label { font-size: 13px; cursor: pointer; }
+  #options-link { background: none; border: none; color: var(--primary); cursor: pointer; padding: 0; font-size: 13px; font-weight: 500; }
+  #options-link:hover { text-decoration: underline; background: none; }
+  .footer { display: flex; justify-content: flex-end; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <h1>Label Autofill</h1>
+  <div class="stack">
+    <button id="fill-btn" class="primary">Fill this page</button>
+    <button id="save-btn">Save this page</button>
+  </div>
+  <div id="result"></div>
+  <hr class="divider" />
+  <div class="row">
+    <input type="checkbox" id="auto-fill-toggle" />
+    <label for="auto-fill-toggle">Auto-fill on page load</label>
+  </div>
+  <div class="footer">
+    <button id="options-link">Edit values...</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
