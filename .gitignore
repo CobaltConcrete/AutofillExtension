@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal info cache (contains name/email/phone) - keep local, don't push to GitHub
+/default.json
+/data/
+
+# Saved application-form pages: contain PII plus session/auth tokens (hash=, code=, state=
+# params, hCaptcha resources) baked into the saved DOM/iframes - never push these
+/templates/

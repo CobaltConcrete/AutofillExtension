@@ -35,6 +35,11 @@ async function load() {
   render();
 }
 
+function normalizeLabel(text) {
+  if (!text) return '';
+  return text.toLowerCase().trim().replace(/[:*]+$/g, '').replace(/\s+/g, ' ').trim();
+}
+
 function mappingsForCategory(categoryId) {
   return mappings.filter((m) => m.categoryId === categoryId);
 }
@@ -207,6 +212,72 @@ function render() {
 addCategoryBtn.addEventListener('click', () => {
   categories.push({ id: makeId(), name: 'New Category' });
   render();
+});
+
+const importDefaultsBtn = document.getElementById('import-defaults');
+const importFileInput = document.getElementById('import-file-input');
+
+importDefaultsBtn.addEventListener('click', () => importFileInput.click());
+
+importFileInput.addEventListener('change', async () => {
+  const file = importFileInput.files[0];
+  importFileInput.value = '';
+  if (!file) return;
+
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (err) {
+    statusEl.textContent = 'Could not parse that file as JSON.';
+    return;
+  }
+
+  const importedCategories = Array.isArray(data.categories) ? data.categories : [];
+  const importedMappings = Array.isArray(data.labelValueMap) ? data.labelValueMap : [];
+
+  importedCategories.forEach((cat) => {
+    if (cat && cat.id && cat.name && !categories.some((c) => c.id === cat.id)) {
+      categories.push({ id: cat.id, name: cat.name });
+    }
+  });
+
+  const fallbackCategoryId = categories.some((c) => c.id === 'others') ? 'others' : categories[0].id;
+  let added = 0;
+  let updated = 0;
+
+  // Pairs the Nth imported row for a label with the Nth existing row for that
+  // label (matching review.js's "updates existing" pairing), instead of every
+  // occurrence matching the same one - which would silently collapse repeated
+  // Education/Work Experience rows (e.g. 3 "Company" rows) down to just one.
+  const importOccurrenceCounts = new Map();
+
+  importedMappings.forEach((entry) => {
+    const label = (entry.label || '').trim();
+    if (!label) return;
+    const value = (entry.value || '').trim();
+    const categoryId = entry.categoryId && categories.some((c) => c.id === entry.categoryId)
+      ? entry.categoryId
+      : fallbackCategoryId;
+
+    const norm = normalizeLabel(label);
+    const occurrenceIndex = importOccurrenceCounts.get(norm) || 0;
+    importOccurrenceCounts.set(norm, occurrenceIndex + 1);
+
+    const existingCandidates = mappings.filter((m) => normalizeLabel(m.label) === norm);
+    const existing = existingCandidates[occurrenceIndex] || null;
+
+    if (existing) {
+      existing.value = value;
+      existing.categoryId = categoryId;
+      updated += 1;
+    } else {
+      mappings.push({ id: makeId(), label, value, categoryId });
+      added += 1;
+    }
+  });
+
+  render();
+  statusEl.textContent = `Imported: ${added} added, ${updated} updated. Click Save to keep.`;
 });
 
 saveBtn.addEventListener('click', async () => {
