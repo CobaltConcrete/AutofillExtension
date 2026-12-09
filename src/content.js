@@ -218,6 +218,153 @@
     return results;
   }
 
+  // ---- AI mode: deterministic fill first, then ask the agent (via bridge) only about what's left ----
+
+  const AI_SELECTOR = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]), textarea, select';
+
+  function isVisible(el) {
+    return el.type === 'file' || !!(el.offsetParent || el.getClientRects().length);
+  }
+
+  function isPlaceholderOption(opt) {
+    return !opt || !opt.value || /^(-+|select|choose|please)/i.test(opt.textContent.trim());
+  }
+
+  function groupLabel(radios) {
+    const first = radios[0];
+    const legend = first.closest('fieldset')?.querySelector('legend');
+    if (legend) return textOf(legend).trim();
+    const group = first.closest('[role=radiogroup]');
+    const aria = group && (resolveViaAriaLabelledBy(group) || resolveViaAriaLabel(group));
+    if (aria) return aria;
+    let box = first.parentElement;
+    while (box && !radios.every((r) => box.contains(r))) box = box.parentElement;
+    return resolveViaProximity(box || first);
+  }
+
+  // Returns [{id, label, kind, options?, ...}] for the agent plus a Map id -> elements to fill.
+  function collectEmptyFields() {
+    const fields = [];
+    const targets = new Map();
+    const seenRadioGroups = new Set();
+    const add = (els, info) => {
+      if (!info.label) return;
+      const id = String(fields.length);
+      fields.push({ id, ...info });
+      targets.set(id, { kind: info.kind, els });
+    };
+
+    document.querySelectorAll(AI_SELECTOR).forEach((field) => {
+      if (field.disabled || field.readOnly || !isVisible(field)) return;
+      const base = { required: field.required || field.getAttribute('aria-required') === 'true' };
+
+      if (field.type === 'radio') {
+        const key = field.name || field;
+        if (seenRadioGroups.has(key)) return;
+        seenRadioGroups.add(key);
+        const radios = field.name
+          ? Array.from(document.querySelectorAll(`input[type=radio][name="${CSS.escape(field.name)}"]`))
+          : [field];
+        if (radios.some((r) => r.checked)) return;
+        add(radios, { ...base, kind: 'radio', label: groupLabel(radios), options: radios.map((r) => resolveLabel(r).trim() || r.value) });
+      } else if (field.type === 'checkbox') {
+        if (field.checked) return;
+        add([field], { ...base, kind: 'checkbox', label: resolveLabel(field).trim() });
+      } else if (field.type === 'file') {
+        if (field.files && field.files.length) return;
+        add([field], { ...base, kind: 'file', label: resolveLabel(field).trim() || field.name || 'file upload', accept: field.accept || undefined });
+      } else if (field.tagName === 'SELECT') {
+        if (!isPlaceholderOption(field.options[field.selectedIndex])) return;
+        const options = Array.from(field.options).filter((o) => !isPlaceholderOption(o)).map((o) => o.textContent.trim());
+        add([field], { ...base, kind: 'select', label: resolveLabel(field).trim(), options: options.slice(0, 300) });
+      } else {
+        if (field.value.trim()) return;
+        // ponytail: custom dropdowns are filled by typing then clicking the matching [role=option];
+        // options aren't pre-read, so widgets that don't filter on typing (some Workday pickers) may miss.
+        const combo = field.getAttribute('role') === 'combobox' || field.hasAttribute('aria-autocomplete');
+        add([field], {
+          ...base,
+          kind: field.tagName === 'TEXTAREA' ? 'textarea' : combo ? 'dropdown (type to search)' : field.type || 'text',
+          label: resolveLabel(field).trim(),
+          maxlength: field.maxLength > 0 ? field.maxLength : undefined,
+        });
+      }
+    });
+    return { fields, targets };
+  }
+
+  function bridge(path, body) {
+    return chrome.runtime.sendMessage({ type: 'BRIDGE', path, body }).then((res) => {
+      if (!res || res.error) throw new Error((res && res.error) || 'no response from bridge');
+      return res;
+    });
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function attachFile(input, path) {
+    const { name, data } = await bridge('/file', { path });
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const type = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.txt') ? 'text/plain' : 'application/octet-stream';
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], name, { type }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function pickComboOption(field, value) {
+    field.focus();
+    nativeSetValue(field, value);
+    await sleep(600);
+    const want = normalize(value);
+    const opts = Array.from(document.querySelectorAll('[role=option]')).filter(isVisible);
+    const opt = opts.find((o) => normalize(o.textContent) === want) || opts.find((o) => normalize(o.textContent).includes(want));
+    if (opt) opt.click();
+    return Boolean(opt);
+  }
+
+  async function applyAnswer(target, value) {
+    const { kind, els } = target;
+    const want = normalize(String(value));
+    if (kind === 'radio') {
+      const labelOf = (r) => normalize(resolveLabel(r) || r.value);
+      const radio = els.find((r) => labelOf(r) === want) || els.find((r) => labelOf(r).includes(want));
+      if (radio) radio.click();
+      return Boolean(radio);
+    }
+    if (kind === 'checkbox') {
+      if ((want === 'true') !== els[0].checked) els[0].click();
+      return want === 'true';
+    }
+    if (kind === 'file') {
+      await attachFile(els[0], value);
+      return true;
+    }
+    if (kind.startsWith('dropdown')) return pickComboOption(els[0], String(value));
+    return fillField(els[0], String(value));
+  }
+
+  async function runAiFill() {
+    const deterministic = await runFillPass();
+    const { fields, targets } = collectEmptyFields();
+    if (!fields.length) return { filledCount: deterministic, aiCount: 0, skipped: 0 };
+
+    const page = { title: document.title, url: location.href, text: (document.body.innerText || '').slice(0, 4000) };
+    const { answers = [] } = await bridge('/fill', { fields, page });
+    let aiCount = 0;
+    for (const { id, value } of answers) {
+      const target = targets.get(String(id));
+      if (!target || value === undefined || value === null || value === '') continue;
+      try {
+        if (await applyAnswer(target, value)) aiCount += 1;
+      } catch (err) {
+        console.warn('[Label Autofill] AI answer failed for field', id, err);
+      }
+    }
+    return { filledCount: deterministic, aiCount, skipped: fields.length - aiCount };
+  }
+
   let observer = null;
   let debounceTimer = null;
 
@@ -235,6 +382,12 @@
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message && message.type === 'FILL_PAGE') {
       runFillPass().then((count) => sendResponse({ filledCount: count }));
+      return true;
+    }
+    if (message && message.type === 'AI_FILL') {
+      // Frames with nothing to fill stay silent so the frame holding the form answers the popup.
+      if (!document.querySelector(AI_SELECTOR)) return false;
+      runAiFill().then(sendResponse, (err) => sendResponse({ error: err.message }));
       return true;
     }
     if (message && message.type === 'SCRAPE_PAGE') {

@@ -9,7 +9,7 @@
   body { width: 260px; padding: 14px; }
   h1 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 10px; }
   .stack { display: flex; flex-direction: column; gap: 8px; }
-  #fill-btn, #save-btn { width: 100%; padding: 9px 12px; }
+  #fill-btn, #ai-fill-btn, #save-btn { width: 100%; padding: 9px 12px; }
   #result { font-size: 12px; color: var(--text-muted); min-height: 16px; margin-top: 2px; }
   .divider { height: 1px; background: var(--border); margin: 12px 0; border: none; }
   .row { display: flex; align-items: center; gap: 8px; }
@@ -23,6 +23,7 @@
   <h1>Label Autofill</h1>
   <div class="stack">
     <button id="fill-btn" class="primary">Fill this page</button>
+    <button id="ai-fill-btn" title="Fills known labels, then asks your local agent (bridge/agent_bridge.py) for the rest">AI fill (agent)</button>
     <button id="save-btn">Save this page</button>
   </div>
   <div id="result"></div>

@@ -3,6 +3,25 @@ const saveBtn = document.getElementById('save-btn');
 const resultEl = document.getElementById('result');
 const autoFillToggle = document.getElementById('auto-fill-toggle');
 const optionsLink = document.getElementById('options-link');
+const aiFillBtn = document.getElementById('ai-fill-btn');
+
+aiFillBtn.addEventListener('click', async () => {
+  const tab = await getActiveTab();
+  if (!tab || !tab.id) return;
+
+  aiFillBtn.disabled = true;
+  resultEl.textContent = 'Agent working (can take a minute; closing this popup is fine)...';
+  try {
+    const r = await chrome.tabs.sendMessage(tab.id, { type: 'AI_FILL' });
+    resultEl.textContent = r.error
+      ? r.error
+      : `Filled ${r.filledCount} from saved values, ${r.aiCount} by agent; ${r.skipped} left for you.`;
+  } catch (err) {
+    resultEl.textContent = 'No fillable form found on this page.';
+  } finally {
+    aiFillBtn.disabled = false;
+  }
+});
 
 async function getActiveTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
